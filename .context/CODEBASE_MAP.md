@@ -27,12 +27,18 @@
 - **Consumers**: Navigated from camera feature (`INFERRED`).
 
 ## `lib/services/`
-- **Responsibility**: External GitHub REST API integration for uploading captured `.jpg` files and deleting local copies upon success.
+- **Responsibility**: External GitHub REST API integration and native on-device face alignment verification.
 - **Entry / Key Files**:
-  - [lib/services/github_sync_service.dart](lib/services/github_sync_service.dart) — `GithubSyncService` targeting `https://api.github.com/repos/$owner/$repo/contents/$targetPath`.
-- **Dependencies**: `http`, `intl`, `path`, `dart:convert`, `dart:io`.
-- **External Integrations**: GitHub Contents API (authenticated via `GITHUB_PAT` from `.env`).
+  - [lib/services/github_sync_service.dart](lib/services/github_sync_service.dart) — `GithubSyncService` targeting `https://api.github.com/repos/$owner/$repo/contents/$targetPath` using a shared `http.Client`.
+  - [lib/services/face_alignment_service.dart](lib/services/face_alignment_service.dart) — `FaceAlignmentService` communicating via `MethodChannel('id.my.kanggara.eday/face_alignment')` to compare live eye, nose, and ear (`faceContour`) landmarks against the guideline image.
+- **Dependencies**: `http`, `intl`, `path`, `camera`, `flutter/services.dart`, `dart:convert`, `dart:io`.
+- **External Integrations**: GitHub Contents API (authenticated via `GITHUB_PAT` from `.env`), iOS Apple Vision framework (`VNDetectFaceLandmarksRequest`).
 - **Key Notes**: Files are organized by year prefix (`20<yy>/<yyMMddHHmmss>.jpg`) and throttled with a 500ms delay between uploads (`CONFIRMED`).
+
+## `ios/Runner/`
+- **Responsibility**: iOS native host and Apple Vision landmark detection bridge.
+- **Entry / Key Files**:
+  - [ios/Runner/AppDelegate.swift](ios/Runner/AppDelegate.swift) — Registers `id.my.kanggara.eday/face_alignment` `MethodChannel` and runs `VNDetectFaceLandmarksRequest` on camera buffers and encoded guideline images.
 
 ## `test/`
 - **Responsibility**: Unit and widget tests for controllers and UI.
