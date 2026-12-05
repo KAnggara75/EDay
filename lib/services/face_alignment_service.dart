@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 class FaceAlignmentResult {
   final bool isAligned;
@@ -12,12 +11,7 @@ class FaceAlignmentResult {
 }
 
 class FaceAlignmentService {
-  final FaceDetector _faceDetector = FaceDetector(
-    options: FaceDetectorOptions(
-      enableLandmarks: true,
-      performanceMode: FaceDetectorMode.fast,
-    ),
-  );
+  static const MethodChannel _channel = MethodChannel('id.my.kanggara.eday/face_alignment');
 
   bool _isProcessing = false;
 
@@ -25,28 +19,30 @@ class FaceAlignmentService {
     CameraImage image,
     CameraDescription camera,
   ) async {
+    if (!Platform.isIOS || image.planes.isEmpty) return null;
     if (_isProcessing) return null;
     _isProcessing = true;
 
     try {
-      final inputImage = _inputImageFromCameraImage(image, camera);
-      if (inputImage == null) return null;
+      final result = await _channel.invokeMapMethod<String, dynamic>('detectFaceLandmarks', {
+        'bytes': image.planes.first.bytes,
+        'width': image.width,
+        'height': image.height,
+        'bytesPerRow': image.planes.first.bytesPerRow,
+      });
 
-      final faces = await _faceDetector.processImage(inputImage);
-      debugPrint(
-        '[FaceAlign] size=${image.width}x${image.height} '
-        'sensor=${camera.sensorOrientation} rot=${inputImage.metadata?.rotation.name} '
-        'faces=${faces.length}',
-      );
-      if (faces.isEmpty) {
+      if (result == null || result['detected'] != true) {
         return const FaceAlignmentResult(isAligned: false, message: 'Wajah tidak terdeteksi');
       }
 
-      final face = faces.first;
-      return evaluateFaceAlignment(
-        face: face,
-        imageWidth: image.width.toDouble(),
-        imageHeight: image.height.toDouble(),
+      final leftEyeY = (result['leftEyeY'] as num).toDouble();
+      final rightEyeY = (result['rightEyeY'] as num).toDouble();
+      final noseX = (result['noseX'] as num).toDouble();
+
+      return evaluateNormalizedLandmarks(
+        leftEyeY: leftEyeY,
+        rightEyeY: rightEyeY,
+        noseX: noseX,
       );
     } catch (e) {
       debugPrint('FaceAlignmentService error: $e');
@@ -56,22 +52,13 @@ class FaceAlignmentService {
     }
   }
 
-  FaceAlignmentResult evaluateFaceAlignment({
-    required Face face,
-    required double imageWidth,
-    required double imageHeight,
+  FaceAlignmentResult evaluateNormalizedLandmarks({
+    required double leftEyeY,
+    required double rightEyeY,
+    required double noseX,
   }) {
-    final leftEye = face.landmarks[FaceLandmarkType.leftEye];
-    final rightEye = face.landmarks[FaceLandmarkType.rightEye];
-    final noseBase = face.landmarks[FaceLandmarkType.noseBase];
-
-    if (leftEye == null || rightEye == null || noseBase == null) {
-      return const FaceAlignmentResult(isAligned: false, message: 'Mata & hidung belum terlihat jelas');
-    }
-
-    final noseX = noseBase.position.x / imageWidth;
-    final avgEyeY = ((leftEye.position.y + rightEye.position.y) / 2) / imageHeight;
-    final eyeTilt = (leftEye.position.y - rightEye.position.y).abs() / imageHeight;
+    final avgEyeY = (leftEyeY + rightEyeY) / 2;
+    final eyeTilt = (leftEyeY - rightEyeY).abs();
 
     if (eyeTilt > 0.05) {
       return const FaceAlignmentResult(isAligned: false, message: 'Luruskan posisi kepala');
@@ -88,39 +75,5 @@ class FaceAlignmentService {
     return const FaceAlignmentResult(isAligned: true, message: 'Posisi wajah sesuai guideline');
   }
 
-  InputImage? _inputImageFromCameraImage(CameraImage image, CameraDescription camera) {
-    final format = InputImageFormatValue.fromRawValue(image.format.raw);
-    if (format == null ||
-        (Platform.isIOS && format != InputImageFormat.bgra8888) ||
-        (Platform.isAndroid && format != InputImageFormat.nv21 && format != InputImageFormat.yuv_420_888)) {
-      debugPrint('[FaceAlign] Unsupported format: raw=${image.format.raw}, parsed=$format');
-      return null;
-    }
-
-    if (image.planes.isEmpty) return null;
-
-    final WriteBuffer allBytes = WriteBuffer();
-    for (final Plane plane in image.planes) {
-      allBytes.putUint8List(plane.bytes);
-    }
-    final bytes = allBytes.done().buffer.asUint8List();
-
-    final rotation = Platform.isIOS
-        ? InputImageRotation.rotation0deg
-        : (InputImageRotationValue.fromRawValue(camera.sensorOrientation) ?? InputImageRotation.rotation0deg);
-
-    return InputImage.fromBytes(
-      bytes: bytes,
-      metadata: InputImageMetadata(
-        size: Size(image.width.toDouble(), image.height.toDouble()),
-        rotation: rotation,
-        format: format,
-        bytesPerRow: image.planes.first.bytesPerRow,
-      ),
-    );
-  }
-
-  Future<void> dispose() async {
-    await _faceDetector.close();
-  }
+  Future<void> dispose() async {}
 }
