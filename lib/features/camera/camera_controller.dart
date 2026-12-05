@@ -60,7 +60,10 @@ class CameraControllerHolder extends ChangeNotifier {
   }
 
   Future<void> fetchGuideline({required String? token, required String owner, required String repo}) async {
-    if (token == null || token.isEmpty) return;
+    if (token == null || token.isEmpty) {
+      debugPrint('fetchGuideline skipped: GITHUB_PAT is null or empty');
+      return;
+    }
 
     _isLoadingGuideline = true;
     notifyListeners();

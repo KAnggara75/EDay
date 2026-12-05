@@ -54,10 +54,12 @@ class GithubSyncService {
 
     String? sha;
 
+    debugPrint('[HTTP] GET $url');
     final checkRes = await http.get(
       url,
       headers: {'Authorization': 'token $token', 'Accept': 'application/vnd.github.v3+json'},
     );
+    debugPrint('[HTTP] GET $url -> ${checkRes.statusCode}');
 
     if (checkRes.statusCode == 200) {
       if (!forceOverwrite) {
@@ -79,6 +81,7 @@ class GithubSyncService {
       body['sha'] = sha;
     }
 
+    debugPrint('[HTTP] PUT $url');
     final putRes = await http.put(
       url,
       headers: {
@@ -88,6 +91,7 @@ class GithubSyncService {
       },
       body: jsonEncode(body),
     );
+    debugPrint('[HTTP] PUT $url -> ${putRes.statusCode}');
 
     if (putRes.statusCode == 201 || putRes.statusCode == 200) {
       return true;

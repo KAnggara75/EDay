@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
@@ -13,14 +13,17 @@ class CameraModel {
       const targetPath = 'timelapse/last.jpg';
       final url = Uri.parse('https://api.github.com/repos/$owner/$repo/contents/$targetPath?v=$timestamp');
 
+      debugPrint('[HTTP] GET $url');
       final response = await http.get(
         url,
         headers: {'Authorization': 'token $token', 'Accept': 'application/vnd.github.v3.raw'},
       );
+      debugPrint('[HTTP] GET $url -> ${response.statusCode} (${response.bodyBytes.length} bytes)');
 
       if (response.statusCode == 200) {
         return response.bodyBytes;
       }
+      debugPrint('fetchGuideline failed: HTTP ${response.statusCode} - ${response.body}');
       return null;
     } catch (e) {
       throw Exception('Failed to fetch guideline: $e');
