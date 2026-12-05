@@ -99,6 +99,7 @@ class CameraControllerHolder extends ChangeNotifier {
       final bytes = await _model.fetchGuideline(token: token, owner: owner, repo: repo);
       if (bytes != null) {
         _guidelineBytes = bytes;
+        await _faceAlignmentService.setGuidelineImage(bytes);
       }
     } catch (e) {
       debugPrint('Error fetching guideline: $e');

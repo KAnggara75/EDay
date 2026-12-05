@@ -15,31 +15,50 @@ import Vision
     )
 
     channel.setMethodCallHandler { call, result in
-      guard call.method == "detectFaceLandmarks",
-            let args = call.arguments as? [String: Any],
-            let typedData = args["bytes"] as? FlutterStandardTypedData,
-            let width = args["width"] as? Int,
-            let height = args["height"] as? Int,
-            let bytesPerRow = args["bytesPerRow"] as? Int else {
+      guard let args = call.arguments as? [String: Any],
+            let typedData = args["bytes"] as? FlutterStandardTypedData else {
         result(FlutterMethodNotImplemented)
         return
       }
 
-      DispatchQueue.global(qos: .userInitiated).async {
-        let response = Self.detectFace(
-          data: typedData.data,
-          width: width,
-          height: height,
-          bytesPerRow: bytesPerRow
-        )
-        DispatchQueue.main.async {
-          result(response)
+      if call.method == "detectFaceLandmarks" {
+        guard let width = args["width"] as? Int,
+              let height = args["height"] as? Int,
+              let bytesPerRow = args["bytesPerRow"] as? Int else {
+          result(FlutterMethodNotImplemented)
+          return
         }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+          let response = Self.detectFaceFromCameraBuffer(
+            data: typedData.data,
+            width: width,
+            height: height,
+            bytesPerRow: bytesPerRow
+          )
+          DispatchQueue.main.async {
+            result(response)
+          }
+        }
+      } else if call.method == "detectImageFaceBounds" {
+        DispatchQueue.global(qos: .userInitiated).async {
+          let response = Self.detectFaceFromEncodedImage(data: typedData.data)
+          DispatchQueue.main.async {
+            result(response)
+          }
+        }
+      } else {
+        result(FlutterMethodNotImplemented)
       }
     }
   }
 
-  private static func detectFace(
+  private static func detectFaceFromEncodedImage(data: Data) -> [String: Any] {
+    let handler = VNImageRequestHandler(data: data, options: [:])
+    return performFaceRequest(with: handler)
+  }
+
+  private static func detectFaceFromCameraBuffer(
     data: Data,
     width: Int,
     height: Int,
@@ -65,8 +84,12 @@ import Vision
       return ["detected": false]
     }
 
-    let request = VNDetectFaceLandmarksRequest()
     let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+    return performFaceRequest(with: handler)
+  }
+
+  private static func performFaceRequest(with handler: VNImageRequestHandler) -> [String: Any] {
+    let request = VNDetectFaceLandmarksRequest()
 
     do {
       try handler.perform([request])
@@ -83,16 +106,28 @@ import Vision
       let rightEyePt = averagePoint(rightEye.normalizedPoints)
       let nosePt = averagePoint(nose.normalizedPoints)
 
-      // Convert face-local normalized coords to full-image top-down [0..1] coords
-      let leftEyeY = 1.0 - (box.origin.y + leftEyePt.y * box.size.height)
-      let rightEyeY = 1.0 - (box.origin.y + rightEyePt.y * box.size.height)
-      let noseX = box.origin.x + nosePt.x * box.size.width
+      func toImageX(_ localX: CGFloat) -> Double {
+        Double(box.origin.x + localX * box.size.width)
+      }
+      func toImageY(_ localY: CGFloat) -> Double {
+        Double(1.0 - (box.origin.y + localY * box.size.height))
+      }
+
+      // Ear / jaw-side bounds from faceContour (fallback to boundingBox edges)
+      let contourPoints = landmarks.faceContour?.normalizedPoints ?? []
+      let minLocalX = contourPoints.map(\.x).min() ?? 0.0
+      let maxLocalX = contourPoints.map(\.x).max() ?? 1.0
 
       return [
         "detected": true,
-        "leftEyeY": Double(leftEyeY),
-        "rightEyeY": Double(rightEyeY),
-        "noseX": Double(noseX),
+        "leftEyeX": toImageX(leftEyePt.x),
+        "leftEyeY": toImageY(leftEyePt.y),
+        "rightEyeX": toImageX(rightEyePt.x),
+        "rightEyeY": toImageY(rightEyePt.y),
+        "noseX": toImageX(nosePt.x),
+        "noseY": toImageY(nosePt.y),
+        "leftEarX": toImageX(minLocalX),
+        "rightEarX": toImageX(maxLocalX),
       ]
     } catch {
       return ["detected": false]
