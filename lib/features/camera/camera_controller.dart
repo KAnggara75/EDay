@@ -49,7 +49,7 @@ class CameraControllerHolder extends ChangeNotifier {
       await _controller!.initialize();
       // Kunci orientasi tangkapan ke mode lanskap agar preview dan hasil tidak menjadi potret
       try {
-        await _controller!.lockCaptureOrientation(DeviceOrientation.landscapeLeft);
+        await _controller!.lockCaptureOrientation(DeviceOrientation.landscapeRight);
       } catch (_) {} // Ignore if locking fails on some devices
 
       _isInit = true;
