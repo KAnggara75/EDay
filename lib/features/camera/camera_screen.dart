@@ -107,6 +107,26 @@ class _CameraScreenState extends State<CameraScreen> {
                         color: Colors.black54,
                         child: const Center(child: CircularProgressIndicator()),
                       ),
+
+                    // Alignment Status Indicator
+                    Positioned(
+                      top: 12,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: (_controllerHolder.isFaceAligned ? Colors.green : Colors.red).withValues(alpha: 0.75),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _controllerHolder.alignmentMessage,
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

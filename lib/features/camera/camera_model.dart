@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -33,8 +34,24 @@ class CameraModel {
   Future<String> processAndSaveImage({required XFile rawFile, required CameraLensDirection lensDirection}) async {
     final File file = File(rawFile.path);
     final bytes = await file.readAsBytes();
+    final isFrontCamera = lensDirection == CameraLensDirection.front;
 
-    // Decode image
+    // Run CPU-intensive image decoding, rotation, flipping, cropping, and JPEG encoding in a background isolate.
+    final encodedBytes = await Isolate.run(() => _processImageBytes(bytes, isFrontCamera));
+
+    // Generate path with intl (yymmddhhMMss.jpg)
+    final directory = await getApplicationDocumentsDirectory();
+    String filename = "${DateFormat('yyMMddHHmmss').format(DateTime.now())}.jpg";
+    String savePath = "${directory.path}/$filename";
+
+    // Save to local storage
+    final savedFile = File(savePath);
+    await savedFile.writeAsBytes(encodedBytes);
+
+    return savePath;
+  }
+
+  static Uint8List _processImageBytes(Uint8List bytes, bool isFrontCamera) {
     img.Image? capturedImage = img.decodeImage(bytes);
     if (capturedImage == null) throw Exception("Failed to decode image");
 
@@ -47,7 +64,7 @@ class CameraModel {
     }
 
     // Sesuaikan kamera depan agar hasil foto tidak terbalik (sama dengan preview)
-    if (lensDirection == CameraLensDirection.front) {
+    if (isFrontCamera) {
       capturedImage = img.flipHorizontal(capturedImage);
     }
 
@@ -76,15 +93,6 @@ class CameraModel {
       finalImage = capturedImage;
     }
 
-    // Generate path with intl (yymmddhhMMss.jpg)
-    final directory = await getApplicationDocumentsDirectory();
-    String filename = "${DateFormat('yyMMddHHmmss').format(DateTime.now())}.jpg";
-    String savePath = "${directory.path}/$filename";
-
-    // Save to local storage
-    final savedFile = File(savePath);
-    await savedFile.writeAsBytes(img.encodeJpg(finalImage));
-
-    return savePath;
+    return img.encodeJpg(finalImage);
   }
 }

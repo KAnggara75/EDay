@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
+import '../../services/face_alignment_service.dart';
 import 'camera_model.dart';
 
 class CameraControllerHolder extends ChangeNotifier {
   final CameraModel _model;
+  final FaceAlignmentService _faceAlignmentService;
 
-  CameraControllerHolder(this._model);
+  CameraControllerHolder(this._model, {FaceAlignmentService? faceAlignmentService})
+    : _faceAlignmentService = faceAlignmentService ?? FaceAlignmentService();
 
   CameraController? _controller;
   bool _isInit = false;
@@ -15,6 +18,9 @@ class CameraControllerHolder extends ChangeNotifier {
   String? _previewImagePath;
   Uint8List? _guidelineBytes;
   bool _isLoadingGuideline = false;
+  bool _isFaceAligned = false;
+  String _alignmentMessage = 'Arahkan wajah ke guideline';
+  DateTime _lastAlignmentCheck = DateTime.fromMillisecondsSinceEpoch(0);
 
   // Getters
   CameraController? get controller => _controller;
@@ -24,6 +30,8 @@ class CameraControllerHolder extends ChangeNotifier {
   String? get previewImagePath => _previewImagePath;
   Uint8List? get guidelineBytes => _guidelineBytes;
   bool get isLoadingGuideline => _isLoadingGuideline;
+  bool get isFaceAligned => _isFaceAligned;
+  String get alignmentMessage => _alignmentMessage;
 
   Future<void> initCamera(List<CameraDescription> cameras) async {
     if (cameras.isEmpty) {
@@ -54,9 +62,28 @@ class CameraControllerHolder extends ChangeNotifier {
 
       _isInit = true;
       notifyListeners();
+      _startAlignmentStream(frontCamera);
     } catch (e) {
       debugPrint('Error initializing camera: $e');
     }
+  }
+
+  void _startAlignmentStream(CameraDescription camera) {
+    if (_controller == null || !_controller!.value.isInitialized) return;
+    _controller!.startImageStream((CameraImage image) async {
+      final now = DateTime.now();
+      if (now.difference(_lastAlignmentCheck).inMilliseconds < 300) return;
+      _lastAlignmentCheck = now;
+
+      final result = await _faceAlignmentService.processCameraImage(image, camera);
+      if (result == null) return;
+
+      if (result.isAligned != _isFaceAligned || result.message != _alignmentMessage) {
+        _isFaceAligned = result.isAligned;
+        _alignmentMessage = result.message;
+        notifyListeners();
+      }
+    });
   }
 
   Future<void> fetchGuideline({required String? token, required String owner, required String repo}) async {
@@ -132,7 +159,9 @@ class CameraControllerHolder extends ChangeNotifier {
 
   @override
   void dispose() {
+    _controller?.stopImageStream().catchError((_) {});
     _controller?.dispose();
+    _faceAlignmentService.dispose();
     super.dispose();
   }
 }

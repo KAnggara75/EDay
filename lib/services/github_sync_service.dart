@@ -19,43 +19,53 @@ class GithubSyncService {
     // Sort local files by modified date ascending (oldest to newest)
     localFiles.sort((a, b) => a.lastModifiedSync().compareTo(b.lastModifiedSync()));
 
-    for (var file in localFiles) {
-      if (!file.path.endsWith('.jpg')) continue;
+    final client = http.Client();
+    try {
+      for (var file in localFiles) {
+        if (!file.path.endsWith('.jpg')) continue;
 
-      String filename = path.basename(file.path);
-      // format from intl DateFormat('yyMMddHHmmss').jpg
-      String yearStr = '20${filename.substring(0, 2)}';
+        String filename = path.basename(file.path);
+        // format from intl DateFormat('yyMMddHHmmss').jpg
+        String yearStr = '20${filename.substring(0, 2)}';
 
-      String targetPath = '$yearStr/$filename';
+        String targetPath = '$yearStr/$filename';
 
-      // Read bytes before potential deletion
-      final bytes = await file.readAsBytes();
+        // Read bytes before potential deletion
+        final bytes = await file.readAsBytes();
 
-      bool success = await _uploadFileWithBytes(bytes, targetPath);
-      if (success) {
-        current++;
-        onProgress(current, total);
+        bool success = await _uploadFileWithBytes(bytes, targetPath, client: client);
+        if (success) {
+          current++;
+          onProgress(current, total);
 
-        // Delete local file after successful upload
-        try {
-          await file.delete();
-        } catch (e) {
-          debugPrint('Failed to delete local file ${file.path}: $e');
+          // Delete local file after successful upload
+          try {
+            await file.delete();
+          } catch (e) {
+            debugPrint('Failed to delete local file ${file.path}: $e');
+          }
         }
-      }
 
-      // Delay to avoid abuse mechanism
-      await Future.delayed(const Duration(milliseconds: 500));
+        // Delay to avoid abuse mechanism
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+    } finally {
+      client.close();
     }
   }
 
-  Future<bool> _uploadFileWithBytes(Uint8List bytes, String targetPath, {bool forceOverwrite = false}) async {
+  Future<bool> _uploadFileWithBytes(
+    Uint8List bytes,
+    String targetPath, {
+    required http.Client client,
+    bool forceOverwrite = false,
+  }) async {
     final url = Uri.parse('https://api.github.com/repos/$owner/$repo/contents/$targetPath');
 
     String? sha;
 
     debugPrint('[HTTP] GET $url');
-    final checkRes = await http.get(
+    final checkRes = await client.get(
       url,
       headers: {'Authorization': 'token $token', 'Accept': 'application/vnd.github.v3+json'},
     );
@@ -82,7 +92,7 @@ class GithubSyncService {
     }
 
     debugPrint('[HTTP] PUT $url');
-    final putRes = await http.put(
+    final putRes = await client.put(
       url,
       headers: {
         'Authorization': 'token $token',
